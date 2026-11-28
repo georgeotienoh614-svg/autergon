@@ -7,7 +7,7 @@ import urllib.error
 from flask import Flask, request, jsonify, render_template_string
 
 API_KEY = os.environ.get("GEMINI_API_KEY", "PASTE_NEW_KEY_HERE")
- MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"]
+MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"]
 DISCIPLINES = ["Civil", "Electrical", "Mechanical", "Structural", "Chemical", "Petroleum", "Mining", "Software", "Other"]
 
 
