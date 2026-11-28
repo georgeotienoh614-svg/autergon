@@ -128,7 +128,9 @@ PAGE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Autergon</title>
+<title>Autergon | AI paperwork for engineers</title>
+<meta name="description" content="Autergon turns rough site notes, meeting notes, RFIs and tenders into structured engineering documents.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 60'%3E%3Crect width='60' height='60' rx='14' fill='%23101B2D'/%3E%3Cpath d='M13 50 30 20 47 50M21 39H39' fill='none' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='30' cy='14' r='5' fill='%23FF6B2C'/%3E%3C/svg%3E">
 <style>
 :root{
   --bg:#f4f2ed; --panel:#ffffff; --ink:#101b2d; --muted:#5b6575;
@@ -173,6 +175,12 @@ button.copy{background:none;border:1px solid var(--line);color:var(--ink);paddin
 #result{white-space:pre-wrap;background:var(--panel);border:1px solid var(--line);padding:16px;border-radius:6px}
 #result.err{color:var(--err)}
 .note{color:var(--muted);font-size:13px;margin-top:10px}
+.info{margin-top:40px;padding-top:24px;border-top:1px solid var(--line)}
+.info h3{margin:0 0 8px;font:700 17px Roboto,"Segoe UI",sans-serif}
+.info p,.info li{color:var(--muted);font-size:14px}
+.info ol{padding-left:20px;margin:0 0 22px}
+.info a{color:var(--accent)}
+footer{margin-top:28px;color:var(--muted);font-size:13px}
 </style>
 </head>
 <body>
@@ -222,6 +230,22 @@ button.copy{background:none;border:1px solid var(--line);color:var(--ink);paddin
     <div id="result"></div>
     <p class="note">Review every output before use. Do not rely on it for structural or safety sign-off.</p>
   </section>
+
+  <section class="info">
+    <h3>How it works</h3>
+    <ol>
+      <li>Choose your engineering field and a worker.</li>
+      <li>Paste rough notes, or add a photo.</li>
+      <li>Get a structured document to review, copy or save as PDF.</li>
+    </ol>
+    <h3>About Autergon</h3>
+    <p>Autergon is built to cut the time engineers spend on paperwork. It is a drafting assistant. A qualified engineer must check every output before it is used.</p>
+    <h3>Your data</h3>
+    <p>Autergon does not save your notes or photos. They are sent to Google's Gemini AI to produce the result. Do not paste confidential client information.</p>
+    <h3>Feedback</h3>
+    <p>Tried it? Tell us what worked and what didn't: <a href="mailto:georgeotienoh614@gmail.com?subject=Autergon feedback">georgeotienoh614@gmail.com</a></p>
+  </section>
+  <footer>© 2026 Autergon · Draft documents for engineers · Not a substitute for professional judgement</footer>
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -292,63 +316,4 @@ go.addEventListener('click', async () => {
 });
 
 document.getElementById('copy').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(result.textContent); }
-  catch (e) {}
-  const c = document.getElementById('copy');
-  c.textContent = 'Copied'; setTimeout(() => c.textContent = 'Copy', 1500);
-});
-
-document.getElementById('pdf').addEventListener('click', () => {
-  try {
-    const doc = new window.jspdf.jsPDF({unit: 'mm', format: 'a4'});
-    const lines = doc.splitTextToSize(result.textContent, 180);
-    doc.setFontSize(11);
-    let y = 15;
-    lines.forEach(line => {
-      if (y > 282) { doc.addPage(); y = 15; }
-      doc.text(line, 15, y);
-      y += 6;
-    });
-    doc.save('autergon-report.pdf');
-  } catch (e) {
-    alert('Could not create the PDF. Use Copy instead.');
-  }
-});
-</script>
-</body>
-</html>"""
-
-
-@app.route("/")
-def home():
-    return render_template_string(PAGE, workers=WORKERS, disciplines=DISCIPLINES)
-
-
-@app.route("/run", methods=["POST"])
-def run():
-    data = request.get_json(silent=True) or {}
-    worker_id = data.get("worker")
-    discipline = data.get("discipline", "Civil")
-    text = (data.get("text") or "").strip()
-    image = data.get("image") or None
-    if worker_id not in WORKERS:
-        return jsonify(error="Unknown worker."), 400
-    if discipline not in DISCIPLINES:
-        discipline = "Other"
-    if not text and not image:
-        return jsonify(error="No input provided."), 400
-    if len(text) > 20000:
-        return jsonify(error="Input is too long. Keep it under 20,000 characters."), 400
-    if image and len(image) > 6000000:
-        return jsonify(error="The photo is too large. Try a smaller one."), 400
-    try:
-        return jsonify(result=run_worker(worker_id, text, discipline, image))
-    except Exception as e:
-        print("Worker error:", e)
-        if "HTTP 429" in str(e):
-            return jsonify(error="The daily free AI limit has been reached. Please try again later."), 503
-        return jsonify(error="The AI service is busy or unavailable. Wait a minute and try again."), 503
-
-
-if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)))
+  try { await n
