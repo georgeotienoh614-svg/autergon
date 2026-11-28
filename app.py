@@ -7,7 +7,7 @@ import urllib.error
 from flask import Flask, request, jsonify, render_template_string
 
 API_KEY = os.environ.get("GEMINI_API_KEY", "PASTE_NEW_KEY_HERE")
-MODELS = ["gemini-3.6-flash", "gemini-3.5-flash"]
+MODELS = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
 DISCIPLINES = ["Civil", "Electrical", "Mechanical", "Structural", "Chemical", "Petroleum", "Mining", "Software", "Other"]
 
 
@@ -43,7 +43,9 @@ def call_gemini(prompt, image=None, retries=3):
             except urllib.error.HTTPError as e:
                 body = e.read().decode("utf-8")
                 last_error = f"HTTP {e.code}: {body}"
-                if e.code in (429, 500, 503):
+                if e.code == 429:
+                    break
+                if e.code in (500, 503):
                     time.sleep((2 ** attempt) + random.random())
                     continue
                 if e.code == 404:
@@ -343,6 +345,8 @@ def run():
         return jsonify(result=run_worker(worker_id, text, discipline, image))
     except Exception as e:
         print("Worker error:", e)
+        if "HTTP 429" in str(e):
+            return jsonify(error="The daily free AI limit has been reached. Please try again later."), 503
         return jsonify(error="The AI service is busy or unavailable. Wait a minute and try again."), 503
 
 
