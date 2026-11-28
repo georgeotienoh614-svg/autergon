@@ -241,7 +241,7 @@ footer{margin-top:28px;color:var(--muted);font-size:13px}
     <h3>About Autergon</h3>
     <p>Autergon is built to cut the time engineers spend on paperwork. It is a drafting assistant. A qualified engineer must check every output before it is used.</p>
     <h3>Your data</h3>
-    <p>Autergon does not save your notes or photos. They are sent to Google's Gemini AI to produce the result. Do not paste confidential client information.</p>
+    <p>Autergon does not save your notes or photos.</p>
     <h3>Feedback</h3>
     <p>Tried it? Tell us what worked and what didn't: <a href="mailto:autergonfeedback@gmail.com?subject=Autergon feedback">autergonfeedback@gmail.com</a></p>
   </section>
