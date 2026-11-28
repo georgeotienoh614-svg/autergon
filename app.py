@@ -243,6 +243,175 @@ footer{margin-top:28px;color:var(--muted);font-size:13px}
     <h3>Your data</h3>
     <p>Autergon does not save your notes or photos. They are sent to Google's Gemini AI to produce the result. Do not paste confidential client information.</p>
     <h3>Feedback</h3>
+    <p>Tried it? Tell us what worked and what didn't: <a href="mailto:autergonfeedback@gmail.com?subject=Autergon feedback">autergonfeedback@gmail.com</a></p>
+  </section>
+  <footer>© 2026 Autergon · Draft documents for engineers · Not a substitute for professional judgement</footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+let current = document.querySelector('.w').dataset.id;
+const btns = document.querySelectorAll('.w');
+btns.forEach(b => b.addEventListener('click', () => {
+  btns.forEach(x => x.setAttribute('aria-pressed', 'false'));
+  b.setAttribute('aria-pressed', 'true');
+  current = b.dataset.id;
+}));
+
+let imgData = null;
+const fileInput = document.getElementById('file');
+const preview = document.getElementById('preview');
+const pwrap = document.getElementById('pwrap');
+
+fileInput.addEventListener('change', () => {
+  const f = fileInput.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const w = Math.round(img.width * s), h = Math.round(img.height * s);
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(img, 0, 0, w, h);
+      const url = c.toDataURL('image/jpeg', 0.8);
+      imgData = url.split(',')[1];
+      preview.src = url;
+      pwrap.style.display = 'flex';
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(f);
+});
+
+document.getElementById('rm').addEventListener('click', () => {
+  imgData = null; fileInput.value = ''; pwrap.style.display = 'none';
+});
+
+const go = document.getElementById('go');
+const out = document.getElementById('out');
+const result = document.getElementById('result');
+
+go.addEventListener('click', async () => {
+  const text = document.getElementById('input').value.trim();
+  if (!text && !imgData) { alert('Paste your notes or add a photo first.'); return; }
+  go.disabled = true; go.textContent = 'Working…';
+  out.style.display = 'block'; result.className = '';
+  result.textContent = 'The worker is writing. This can take up to a minute if the AI service is busy.';
+  try {
+    const r = await fetch('/run', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({worker: current, text: text, image: imgData, discipline: document.getElementById('disc').value})
+    });
+    const d = await r.json();
+    if (d.error) { result.className = 'err'; result.textContent = d.error; }
+    else { result.textContent = d.result; }
+  } catch (e) {
+    result.className = 'err';
+    result.textContent = 'Could not reach the server. Check that Autergon is still running.';
+  }
+  go.disabled = false; go.textContent = 'Run worker';
+});
+
+document.getElementById('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(result.textContent); }
+  catch (e) {}
+  const c = document.getElementById('copy');
+  c.textContent = 'Copied'; setTimeout(() => c.textContent = 'Copy', 1500);
+});
+
+document.getElementById('pdf').addEventListener('click', () => {
+  try {
+    const doc = new window.jspdf.jsPDF({unit: 'mm', format: 'a4'});
+    const lines = doc.splitTextToSize(result.textContent, 180);
+    doc.setFontSize(11);
+    let y = 15;
+    lines.forEach(line => {
+      if (y > 282) { doc.addPage(); y = 15; }
+      doc.text(line, 15, y);
+      y += 6;
+    });
+    doc.save('autergon-report.pdf');
+  } catch (e) {
+    alert('Could not create the PDF. Use Copy instead.');
+  }
+});
+</script>
+</body>
+</html>"""
+
+
+@app.route("/")
+def home():
+    return render_template_string(PAGE, workers=WORKERS, disciplines=DISCIPLINES)
+
+
+@app.route("/run", methods=["POST"])
+def run():
+    data = request.get_json(silent=True) or {}
+    worker_id = data.get("worker")
+    discipline = data.get("discipline", "Civil")
+    text = (data.get("text") or "").strip()
+    image = data.get("image") or None
+    if worker_id not in WORKERS:
+        return jsonify(error="Unknown worker."), 400
+    if discipline not in DISCIPLINES:
+        discipline = "Other"
+    if not text and not image:
+        return jsonify(error="No input provided."), 400
+    if len(text) > 20000:
+        return jsonify(error="Input is too long. Keep it under 20,000 characters."), 400
+    if image and len(image) > 6000000:
+        return jsonify(error="The photo is too large. Try a smaller one."), 400
+    try:
+        return jsonify(result=run_worker(worker_id, text, discipline, image))
+    except Exception as e:
+        print("Worker error:", e)
+        if "HTTP 429" in str(e):
+            return jsonify(error="The daily free AI limit has been reached. Please try again later."), 503
+        return jsonify(error="The AI service is busy or unavailable. Wait a minute and try again."), 503
+
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)))area id="input" placeholder="Paste your notes here"></textarea>
+
+  <div class="photo">
+    <label for="file">Add photo</label>
+    <input type="file" id="file" accept="image/*">
+    <div id="pwrap">
+      <img id="preview" alt="Attached photo">
+      <button class="copy" id="rm" type="button">Remove</button>
+    </div>
+  </div>
+
+  <button class="go" id="go">Run worker</button>
+
+  <section id="out" aria-live="polite">
+    <header>
+      <h2>Result</h2>
+      <div class="btns">
+        <button class="copy" id="copy">Copy</button>
+        <button class="copy" id="pdf">Save PDF</button>
+      </div>
+    </header>
+    <div id="result"></div>
+    <p class="note">Review every output before use. Do not rely on it for structural or safety sign-off.</p>
+  </section>
+
+  <section class="info">
+    <h3>How it works</h3>
+    <ol>
+      <li>Choose your engineering field and a worker.</li>
+      <li>Paste rough notes, or add a photo.</li>
+      <li>Get a structured document to review, copy or save as PDF.</li>
+    </ol>
+    <h3>About Autergon</h3>
+    <p>Autergon is built to cut the time engineers spend on paperwork. It is a drafting assistant. A qualified engineer must check every output before it is used.</p>
+    <h3>Your data</h3>
+    <p>Autergon does not save your notes or photos. They are sent to Google's Gemini AI to produce the result. Do not paste confidential client information.</p>
+    <h3>Feedback</h3>
     <p>Tried it? Tell us what worked and what didn't: <a href="mailto:georgeotienoh614@gmail.com?subject=Autergon feedback">georgeotienoh614@gmail.com</a></p>
   </section>
   <footer>© 2026 Autergon · Draft documents for engineers · Not a substitute for professional judgement</footer>
