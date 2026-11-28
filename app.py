@@ -11,9 +11,12 @@ MODELS = ["gemini-3.6-flash", "gemini-3.5-flash"]
 DISCIPLINES = ["Civil", "Electrical", "Mechanical", "Structural", "Chemical", "Petroleum", "Mining", "Software", "Other"]
 
 
-def _request(model, prompt):
+def _request(model, prompt, image=None):
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={API_KEY}"
-    payload = {"contents": [{"parts": [{"text": prompt}]}]}
+    parts = [{"text": prompt}]
+    if image:
+        parts.append({"inline_data": {"mime_type": "image/jpeg", "data": image}})
+    payload = {"contents": [{"parts": parts}]}
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
@@ -24,12 +27,12 @@ def _request(model, prompt):
         return json.loads(resp.read().decode("utf-8"))
 
 
-def call_gemini(prompt, retries=5):
+def call_gemini(prompt, image=None, retries=3):
     last_error = None
     for model in MODELS:
         for attempt in range(retries):
             try:
-                result = _request(model, prompt)
+                result = _request(model, prompt, image)
                 candidates = result.get("candidates")
                 if not candidates:
                     raise RuntimeError(f"No candidates returned: {result}")
@@ -97,17 +100,23 @@ WORKERS = {
 }
 
 
-def run_worker(worker_id, text, discipline="Civil"):
+def run_worker(worker_id, text, discipline="Civil", image=None):
     w = WORKERS[worker_id]
+    image_note = (
+        "A photo is attached. Use what it shows together with the notes. "
+        "Describe only what is visible; never guess.\n"
+        if image else ""
+    )
     prompt = (
         f"The user is a {discipline} engineer.\n"
         f"You are acting as: {w['role']}.\n"
         f"Adapt all terminology, sections, and standards to {discipline} engineering.\n"
         f"{w['instructions']}\n"
+        f"{image_note}"
         f"A qualified engineer will review your output before use.\n\n"
-        f"INPUT:\n{text}"
+        f"INPUT:\n{text or '(no written notes, use the photo)'}"
     )
-    return call_gemini(prompt)
+    return call_gemini(prompt, image)
 
 
 app = Flask(__name__)
@@ -118,7 +127,6 @@ PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Autergon</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 60'%3E%3Crect width='60' height='60' rx='14' fill='%23101B2D'/%3E%3Cpath d='M13 50 30 20 47 50M21 39H39' fill='none' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='30' cy='14' r='5' fill='%23FF6B2C'/%3E%3C/svg%3E">
 <style>
 :root{
   --bg:#f4f2ed; --panel:#ffffff; --ink:#101b2d; --muted:#5b6575;
@@ -147,12 +155,18 @@ select{width:100%;padding:12px;margin-bottom:16px;border:1px solid var(--line);b
 textarea{width:100%;min-height:200px;padding:12px;border:1px solid var(--line);border-radius:6px;
   background:var(--panel);color:var(--ink);font:inherit;resize:vertical}
 textarea:focus,select:focus,.w:focus-visible,button.go:focus-visible,button.copy:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.photo{display:flex;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap}
+.photo label{border:1px solid var(--line);background:var(--panel);padding:8px 14px;border-radius:6px;cursor:pointer}
+.photo input{display:none}
+#pwrap{display:none;align-items:center;gap:10px}
+#preview{width:56px;height:56px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
 button.go{margin-top:12px;background:var(--accent);color:var(--accent-ink);border:0;border-radius:6px;
   padding:13px 22px;font:700 16px inherit;font-family:inherit;cursor:pointer;width:100%}
 button.go:disabled{opacity:.6;cursor:wait}
 #out{margin-top:26px;display:none}
-#out header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+#out header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px}
 #out h2{margin:0;font:700 18px Roboto,"Segoe UI",sans-serif}
+.btns{display:flex;gap:8px}
 button.copy{background:none;border:1px solid var(--line);color:var(--ink);padding:6px 12px;border-radius:6px;font:inherit;cursor:pointer}
 #result{white-space:pre-wrap;background:var(--panel);border:1px solid var(--line);padding:16px;border-radius:6px}
 #result.err{color:var(--err)}
@@ -183,15 +197,32 @@ button.copy{background:none;border:1px solid var(--line);color:var(--ink);paddin
   </div>
 
   <textarea id="input" placeholder="Paste your notes here"></textarea>
+
+  <div class="photo">
+    <label for="file">Add photo</label>
+    <input type="file" id="file" accept="image/*">
+    <div id="pwrap">
+      <img id="preview" alt="Attached photo">
+      <button class="copy" id="rm" type="button">Remove</button>
+    </div>
+  </div>
+
   <button class="go" id="go">Run worker</button>
 
   <section id="out" aria-live="polite">
-    <header><h2>Result</h2><button class="copy" id="copy">Copy</button></header>
+    <header>
+      <h2>Result</h2>
+      <div class="btns">
+        <button class="copy" id="copy">Copy</button>
+        <button class="copy" id="pdf">Save PDF</button>
+      </div>
+    </header>
     <div id="result"></div>
     <p class="note">Review every output before use. Do not rely on it for structural or safety sign-off.</p>
   </section>
 </main>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 let current = document.querySelector('.w').dataset.id;
 const btns = document.querySelectorAll('.w');
@@ -201,13 +232,44 @@ btns.forEach(b => b.addEventListener('click', () => {
   current = b.dataset.id;
 }));
 
+let imgData = null;
+const fileInput = document.getElementById('file');
+const preview = document.getElementById('preview');
+const pwrap = document.getElementById('pwrap');
+
+fileInput.addEventListener('change', () => {
+  const f = fileInput.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const w = Math.round(img.width * s), h = Math.round(img.height * s);
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(img, 0, 0, w, h);
+      const url = c.toDataURL('image/jpeg', 0.8);
+      imgData = url.split(',')[1];
+      preview.src = url;
+      pwrap.style.display = 'flex';
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(f);
+});
+
+document.getElementById('rm').addEventListener('click', () => {
+  imgData = null; fileInput.value = ''; pwrap.style.display = 'none';
+});
+
 const go = document.getElementById('go');
 const out = document.getElementById('out');
 const result = document.getElementById('result');
 
 go.addEventListener('click', async () => {
   const text = document.getElementById('input').value.trim();
-  if (!text) { alert('Paste your notes first.'); return; }
+  if (!text && !imgData) { alert('Paste your notes or add a photo first.'); return; }
   go.disabled = true; go.textContent = 'Working…';
   out.style.display = 'block'; result.className = '';
   result.textContent = 'The worker is writing. This can take up to a minute if the AI service is busy.';
@@ -215,7 +277,7 @@ go.addEventListener('click', async () => {
     const r = await fetch('/run', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({worker: current, text, discipline: document.getElementById('disc').value})
+      body: JSON.stringify({worker: current, text: text, image: imgData, discipline: document.getElementById('disc').value})
     });
     const d = await r.json();
     if (d.error) { result.className = 'err'; result.textContent = d.error; }
@@ -233,6 +295,23 @@ document.getElementById('copy').addEventListener('click', async () => {
   const c = document.getElementById('copy');
   c.textContent = 'Copied'; setTimeout(() => c.textContent = 'Copy', 1500);
 });
+
+document.getElementById('pdf').addEventListener('click', () => {
+  try {
+    const doc = new window.jspdf.jsPDF({unit: 'mm', format: 'a4'});
+    const lines = doc.splitTextToSize(result.textContent, 180);
+    doc.setFontSize(11);
+    let y = 15;
+    lines.forEach(line => {
+      if (y > 282) { doc.addPage(); y = 15; }
+      doc.text(line, 15, y);
+      y += 6;
+    });
+    doc.save('autergon-report.pdf');
+  } catch (e) {
+    alert('Could not create the PDF. Use Copy instead.');
+  }
+});
 </script>
 </body>
 </html>"""
@@ -249,16 +328,19 @@ def run():
     worker_id = data.get("worker")
     discipline = data.get("discipline", "Civil")
     text = (data.get("text") or "").strip()
+    image = data.get("image") or None
     if worker_id not in WORKERS:
         return jsonify(error="Unknown worker."), 400
     if discipline not in DISCIPLINES:
         discipline = "Other"
-    if not text:
+    if not text and not image:
         return jsonify(error="No input provided."), 400
     if len(text) > 20000:
         return jsonify(error="Input is too long. Keep it under 20,000 characters."), 400
+    if image and len(image) > 6000000:
+        return jsonify(error="The photo is too large. Try a smaller one."), 400
     try:
-        return jsonify(result=run_worker(worker_id, text, discipline))
+        return jsonify(result=run_worker(worker_id, text, discipline, image))
     except Exception as e:
         print("Worker error:", e)
         return jsonify(error="The AI service is busy or unavailable. Wait a minute and try again."), 503
