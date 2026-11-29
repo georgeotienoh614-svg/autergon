@@ -245,7 +245,7 @@ footer{margin-top:28px;color:var(--muted);font-size:13px}
     <h3>Feedback</h3>
     <p>Tried it? Tell us what worked and what didn't: <a href="mailto:autergonfeedback@gmail.com?subject=Autergon feedback">autergonfeedback@gmail.com</a></p>
   </section>
-  <footer>© 2026 Autergon · Draft documents for engineers · Not a substitute for professional judgement</footer>
+  <footer>© 2026 Autergon · Draft documents for engineers · Autonomous AI workforce platform for creating digital workers for efficiency in the field of engineering</footer>
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
